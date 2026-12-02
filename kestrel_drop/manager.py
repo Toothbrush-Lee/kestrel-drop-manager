@@ -495,6 +495,8 @@ def parser():
     download.add_argument('--maxrows', type=int, default=20000)
     download.add_argument('--parallel', type=int, default=1, help='并发连接数 1–8；建议从 2 开始')
     download.add_argument('--execute', action='store_true', help='执行设备历史读取指令')
+    participants=sub.add_parser('participants',help='按受试者汇总当前/历史设备关系，只读核对，不推断领用边界')
+    participants.add_argument('--output',type=Path,help='另存UTF-8 CSV核对表，不覆盖已有文件')
     sub.add_parser('overview', help='关联设备、条数、游标和最近下载时间的只读总览')
     timing=sub.add_parser('timing',help='只读检查原始采样时间、相位与校时审计，不访问蓝牙')
     timing.add_argument('serial',type=serial_number,nargs='?')
@@ -666,6 +668,10 @@ def _run(args):
                                                  execute=args.execute, timeout=args.timeout,allow_schedule_shift=args.allow_schedule_shift))
             events.result(result)
             return 2 if result['incomplete'] else 0
+        elif args.command=='participants':
+            from .participants import review,export_review
+            result=review(library.store)
+            if args.output:result['export']=export_review(result,args.output)
         elif args.command=='followup':
             from .followup import run
             result=asyncio.run(run(library,parallel=args.parallel,scan_seconds=args.scan_seconds,max_attempts=args.max_attempts,rounds=args.rounds,execute=args.execute,sync_clock=args.sync_clock,allow_schedule_shift=args.allow_schedule_shift))

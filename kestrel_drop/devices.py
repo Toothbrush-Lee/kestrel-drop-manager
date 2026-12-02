@@ -158,13 +158,28 @@ async def resolve(args):
                            '断开手机 LiNK，靠近设备重试；自定义名称请先按 BLE 地址读取编号。No GATT commands were sent.')
 
 
+async def read_identity_characteristic(client,uuid):
+    """Resolve standard identity within DIS, never guess between duplicate UUID handles."""
+    services=getattr(client,'services',None)
+    if services is None:return await gatt_wait(client.read_gatt_char(uuid),timeout=15)
+    matches=[]
+    for service in services:
+        if str(service.uuid).lower()!='0000180a-0000-1000-8000-00805f9b34fb':continue
+        matches.extend(characteristic for characteristic in service.characteristics if str(characteristic.uuid).lower()==uuid)
+    if not matches:raise ValueError('Device Information Service中缺少身份字段，未选择其他服务的同名UUID')
+    unique={characteristic.handle:characteristic for characteristic in matches}
+    values=[bytes(await gatt_wait(client.read_gatt_char(characteristic),timeout=15)) for characteristic in unique.values()]
+    if len(set(values))!=1:raise ValueError('多个Device Information身份字段内容冲突，拒绝选择任意一个')
+    return values[0]
+
+
 async def read_identity(client, *, ble_id=None):
     """Only standard GATT reads; no notify subscriptions or proprietary writes."""
     from bleak.exc import BleakError
     values, errors = {}, {}
     for key, characteristic in (('model', MODEL_UUID), ('serial', SERIAL_UUID)):
         try:
-            raw = await gatt_wait(client.read_gatt_char(characteristic), timeout=15)
+            raw = await read_identity_characteristic(client,characteristic)
             text = bytes(raw).decode('utf-8', 'strict').strip('\x00 ').strip()
             if not text or '\x00' in text: raise ValueError('字段为空或包含内嵌空字节')
             values[key] = serial_number(text) if key == 'serial' else text
